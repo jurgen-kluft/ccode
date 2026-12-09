@@ -31,6 +31,9 @@ func ParseGenerateOptions(args []string) (GenerateOptions, error) {
 	if err := flags.Parse(args); err != nil {
 		return GenerateOptions{}, err
 	}
+	if flags.NArg() > 0 {
+		return GenerateOptions{}, fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
 	options.Dev = strings.ToLower(options.Dev)
 	options.Arch = strings.ToLower(options.Arch)
 	options.Build = strings.ToLower(options.Build)

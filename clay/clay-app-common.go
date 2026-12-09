@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -94,15 +95,39 @@ func BuildTargetFromString(s string) denv.BuildTarget {
 	return denv.BuildTargetFromString(s)
 }
 
-func ClayAppMain(pkg *denv.Package) {
-	if len(os.Args) < 2 {
-		UsageApp()
-		return
+func ClayAppMain(pkg *denv.Package) int {
+	executablePath, executableErr := os.Executable()
+	if executableErr != nil {
+		executablePath = os.Args[0]
+	}
+	return RunClayApp(pkg, os.Args[1:], os.Stdout, os.Stderr, executablePath)
+}
+
+func RunClayApp(pkg *denv.Package, args []string, stdout io.Writer, stderr io.Writer, executablePath string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "Error: missing command; run 'clay help' for usage")
+		return 1
 	}
 
-	// Consume the first argument as the command
-	command := os.Args[1]
-	os.Args = os.Args[1:]
+	command := args[0]
+	commandArgs := args[1:]
+	if command == "help" || command == "-h" || command == "--help" {
+		if len(commandArgs) > 0 {
+			fmt.Fprintf(stderr, "Error: %s does not accept arguments\n", command)
+			return 1
+		}
+		helpPath := filepath.Join(filepath.Dir(executablePath), "clay-help.md")
+		help, err := os.ReadFile(helpPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error: unable to read help file %s: %v\n", helpPath, err)
+			return 1
+		}
+		if _, err := stdout.Write(help); err != nil {
+			fmt.Fprintf(stderr, "Error: unable to write help: %v\n", err)
+			return 1
+		}
+		return 0
+	}
 
 	app := NewApp(pkg)
 
@@ -110,93 +135,98 @@ func ClayAppMain(pkg *denv.Package) {
 	var err error
 	switch command {
 	case "generate":
-		err = app.Generate(os.Args[1:])
+		err = app.Generate(commandArgs)
 	case "build":
-		ParseProjectNameAndConfig(app)
-		if !app.Build() {
+		err = ParseProjectNameAndConfig(app, commandArgs)
+		if err == nil && !app.Build() {
 			err = fmt.Errorf("build failed")
 		}
 	case "build-info":
-		ParseProjectNameAndConfig(app)
-		err = app.BuildInfo()
+		if err = ParseProjectNameAndConfig(app, commandArgs); err == nil {
+			err = app.BuildInfo()
+		}
 	case "clean":
-		ParseProjectNameAndConfig(app)
-		err = app.Clean()
+		if err = ParseProjectNameAndConfig(app, commandArgs); err == nil {
+			err = app.Clean()
+		}
 	case "flash":
-		ParseProjectNameAndConfig(app)
-		err = app.Flash()
+		if err = ParseProjectNameAndConfig(app, commandArgs); err == nil {
+			err = app.Flash()
+		}
 	case "monitor":
-		err = app.SerialMonitor(ParsePortAndBaud())
+		var port string
+		var baud int
+		if port, baud, err = ParsePortAndBaud(commandArgs); err == nil {
+			err = app.SerialMonitor(port, baud)
+		}
 	case "list-libraries":
-		err = app.ListLibraries()
+		if err = rejectCommandArgs(command, commandArgs); err == nil {
+			err = app.ListLibraries()
+		}
 	case "identify":
-		app.Config.TargetArch = "esp32"
-		info, err := app.IdentifyBoard()
-		if err == nil {
-			info.Print()
+		if err = rejectCommandArgs(command, commandArgs); err == nil {
+			app.Config.TargetArch = "esp32"
+			var info *BoardInfo
+			info, err = app.IdentifyBoard()
+			if err == nil {
+				info.Print()
+			}
 		}
 	case "list-boards":
-		err = app.ListBoards(ParseArchBoardNameAndMax())
+		var arch, board string
+		var max int
+		if arch, board, max, err = ParseArchBoardNameAndMax(commandArgs); err == nil {
+			err = app.ListBoards(arch, board, max)
+		}
 	case "list-flash-sizes":
-		err = app.ListFlashSizes(ParseArchAndBoardName())
+		var arch, board string
+		if arch, board, err = ParseArchAndBoardName(commandArgs); err == nil {
+			err = app.ListFlashSizes(arch, board)
+		}
 	case "board-info":
-		err = app.PrintBoardInfo(ParseArchBoardNameAndMax())
+		var arch, board string
+		var max int
+		if arch, board, max, err = ParseArchBoardNameAndMax(commandArgs); err == nil {
+			err = app.PrintBoardInfo(arch, board, max)
+		}
 	case "version":
-		version := corepkg.NewVersionInfo()
-		corepkg.LogInff("Version: %s", version.Version)
+		if err = rejectCommandArgs(command, commandArgs); err == nil {
+			version := corepkg.NewVersionInfo()
+			corepkg.LogInff("Version: %s", version.Version)
+		}
 	default:
-		UsageApp()
+		fmt.Fprintf(stderr, "Error: unknown command %q; run 'clay help' for usage\n", command)
+		return 1
 	}
 
 	if err != nil {
-		corepkg.LogFatalf("Error: %v", err)
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
 	}
+	return 0
 }
 
-func UsageApp() {
-	corepkg.LogInfo("Usage: clay [command] [options]")
-	corepkg.LogInfo("Commands:")
-	corepkg.LogInfo("  generate --dev=vs2022 [--arch <arch>] [--build <config>] [-p <startup project>]")
-	corepkg.LogInfo("  build-info -p <name> --build <config> --arch <arch>")
-	corepkg.LogInfo("  build -p <name> --arch <arch> --build <config> --board <board>")
-	corepkg.LogInfo("  clean -p <name> --arch <arch> --build <config> --board <board>")
-	corepkg.LogInfo("  flash -p <name> --arch <arch> --build <config> --board <board>")
-	corepkg.LogInfo("  identify  (identifies connected ESP32 board)")
-	corepkg.LogInfo("  list-libraries")
-	corepkg.LogInfo("  list-boards --arch <arch> --board <name of board> --max <matches>")
-	corepkg.LogInfo("  list-flash-sizes --arch <arch> --board <name of board>")
-	corepkg.LogInfo("Options:")
-	corepkg.LogInfo("  name              Project name (if more than one) ")
-	corepkg.LogInfo("  config            Config name (debug, release, final) ")
-	corepkg.LogInfo("  board             Board name for Arduino (e.g. esp32, c3, s3, xiao_esp32c3) ")
-	corepkg.LogInfo("  matches           Maximum number of boards to list")
-	corepkg.LogInfo("  arch              Architecture for listing flash sizes (esp32 or esp8266)")
-	corepkg.LogInfo("  --help            Show this help message")
-	corepkg.LogInfo("  --version         Show version information")
-
-	corepkg.LogInfo("Examples:")
-	corepkg.LogInfo("  clay generate --dev=vs2022")
-	corepkg.LogInfo("  clay generate --dev=vs2022 --arch arm64 --build debug")
-	corepkg.LogInfo("  clay build-info (generates buildinfo.h and buildinfo.cpp)")
-	corepkg.LogInfo("  clay build-info --build debug --arch esp32 --board esp32s3")
-	corepkg.LogInfo("  clay build")
-	corepkg.LogInfo("  clay build --build debug-dev --arch esp32 --board esp32s3")
-	corepkg.LogInfo("  clay build --build debug-dev --arch esp8266 --board esp8266")
-	corepkg.LogInfo("  clay clean --build debug-dev --arch esp32 --board esp32s3")
-	corepkg.LogInfo("  clay flash --build debug-dev --arch esp8266 --board esp8266")
-	corepkg.LogInfo("  clay list-libraries")
-	corepkg.LogInfo("  clay list-boards --arch <arch> --board esp32 --max 5")
-	corepkg.LogInfo("  clay board-info --arch <arch> --board xiao --max 2")
-	corepkg.LogInfo("  clay list-flash-sizes --arch <arch> --board esp32")
+func rejectCommandArgs(command string, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("%s does not accept argument %q", command, args[0])
+	}
+	return nil
 }
 
-func ParseProjectNameAndConfig(app *App) {
-	flag.StringVar(&app.Config.ProjectName, "p", "", "Name of the project")
-	flag.StringVar(&app.Config.TargetOs, "os", "", "Target OS (windows, darwin, linux, arduino)")
-	flag.StringVar(&app.Config.TargetBuild, "build", "", "Format 'build' or 'build-variant', e.g. debug, debug-dev-none, release-dev-none, debug-dev-test)")
-	flag.StringVar(&app.Config.TargetArch, "arch", "", "Cpu Architecture (amd64, x64, arm64, esp32, esp8266)")
-	flag.StringVar(&app.Config.TargetBoard, "board", "", "Board name (s3, c3, xiao-c3, ...)")
-	flag.Parse()
+func ParseProjectNameAndConfig(app *App, args []string) error {
+	flags := flag.NewFlagSet("clay", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&app.Config.ProjectName, "p", "", "Name of the project")
+	flags.StringVar(&app.Config.TargetOs, "os", "", "Target OS (windows, darwin, linux, arduino)")
+	flags.StringVar(&app.Config.TargetBuild, "build", "", "Format 'build' or 'build-variant', e.g. debug, debug-dev-none, release-dev-none, debug-dev-test)")
+	flags.StringVar(&app.Config.TargetArch, "arch", "", "Cpu Architecture (amd64, x64, arm64, esp32, esp8266)")
+	flags.StringVar(&app.Config.TargetBoard, "board", "", "Board name (s3, c3, xiao-c3, ...)")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
 
 	app.Config.TargetArch = strings.ToLower(app.Config.TargetArch)
 	app.Config.TargetOs = strings.ToLower(app.Config.TargetOs)
@@ -209,11 +239,11 @@ func ParseProjectNameAndConfig(app *App) {
 		if corepkg.FileExists(configFilePath) {
 			data, err := os.ReadFile(configFilePath)
 			if err != nil {
-				corepkg.LogFatalf("Failed to read config file", configFilePath, err)
+				return fmt.Errorf("failed to read config file %s: %w", configFilePath, err)
 			}
 			err = json.Unmarshal(data, &loadedConfig)
 			if err != nil {
-				corepkg.LogFatalf("Failed to parse config file", configFilePath, err)
+				return fmt.Errorf("failed to parse config file %s: %w", configFilePath, err)
 			}
 		}
 	}
@@ -309,10 +339,10 @@ func ParseProjectNameAndConfig(app *App) {
 	if app.Config.Equal(loadedConfig) == false {
 		jsonContent, err := json.MarshalIndent(app.Config, "", "  ")
 		if err != nil {
-			corepkg.LogFatalf("Failed to marshal config file", configFilePath, err)
+			return fmt.Errorf("failed to marshal config file %s: %w", configFilePath, err)
 		}
 		if err := os.WriteFile(configFilePath, jsonContent, 0644); err != nil {
-			corepkg.LogFatalf("Failed to write config file", configFilePath, err)
+			return fmt.Errorf("failed to write config file %s: %w", configFilePath, err)
 		}
 	}
 
@@ -327,6 +357,7 @@ func ParseProjectNameAndConfig(app *App) {
 	app.BuildConfig = denv.BuildConfigFromString(app.Config.TargetBuild)
 	buildTargetStr := fmt.Sprintf("%s(%s)", app.Config.TargetOs, app.Config.TargetArch)
 	app.BuildTarget = denv.BuildTargetFromString(buildTargetStr)
+	return nil
 }
 
 func (a *App) Build() (success bool) {

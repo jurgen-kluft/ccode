@@ -3,6 +3,7 @@ package clay
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -38,33 +39,54 @@ func ParseArch() string {
 	return arch
 }
 
-func ParseArchBoardNameAndMax() (string, string, int) {
+func ParseArchBoardNameAndMax(args []string) (string, string, int, error) {
 	var arch string
 	var boardName string
 	var matches int
-	flag.StringVar(&arch, "arch", "", "Architecture (x64, amd64, arm64, esp32, esp8266)")
-	flag.StringVar(&boardName, "board", "esp32", "Board name (esp32, esp32s3)")
-	flag.IntVar(&matches, "max", 10, "Maximum number of boards to list")
-	flag.Parse()
-	return arch, boardName, matches
+	flags := flag.NewFlagSet("boards", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&arch, "arch", "", "Architecture (x64, amd64, arm64, esp32, esp8266)")
+	flags.StringVar(&boardName, "board", "esp32", "Board name (esp32, esp32s3)")
+	flags.IntVar(&matches, "max", 10, "Maximum number of boards to list")
+	if err := flags.Parse(args); err != nil {
+		return "", "", 0, err
+	}
+	if flags.NArg() > 0 {
+		return "", "", 0, fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+	return arch, boardName, matches, nil
 }
 
-func ParsePortAndBaud() (string, int) {
+func ParsePortAndBaud(args []string) (string, int, error) {
 	var port string
 	var baud int
-	flag.StringVar(&port, "p", "/dev/ttyUSB0", "Serial port (e.g. /dev/ttyUSB0)")
-	flag.IntVar(&baud, "b", 115200, "Baud rate (e.g. 115200)")
-	flag.Parse()
-	return port, baud
+	flags := flag.NewFlagSet("monitor", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&port, "p", "/dev/ttyUSB0", "Serial port (e.g. /dev/ttyUSB0)")
+	flags.IntVar(&baud, "b", 115200, "Baud rate (e.g. 115200)")
+	if err := flags.Parse(args); err != nil {
+		return "", 0, err
+	}
+	if flags.NArg() > 0 {
+		return "", 0, fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+	return port, baud, nil
 }
 
-func ParseArchAndBoardName() (string, string) {
+func ParseArchAndBoardName(args []string) (string, string, error) {
 	var arch string
 	var boardName string
-	flag.StringVar(&arch, "arch", "", "architecture (x64, amd64, arm64, esp32, esp8266)")
-	flag.StringVar(&boardName, "board", "esp32", "Board name (esp32, esp32s3, generic)")
-	flag.Parse()
-	return arch, boardName
+	flags := flag.NewFlagSet("board", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&arch, "arch", "", "architecture (x64, amd64, arm64, esp32, esp8266)")
+	flags.StringVar(&boardName, "board", "esp32", "Board name (esp32, esp32s3, generic)")
+	if err := flags.Parse(args); err != nil {
+		return "", "", err
+	}
+	if flags.NArg() > 0 {
+		return "", "", fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+	return arch, boardName, nil
 }
 
 // --------------------------------------------------------------------------------------------------
