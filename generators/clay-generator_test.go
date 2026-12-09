@@ -33,9 +33,33 @@ func TestWriteClayHelp(t *testing.T) {
 		"clay board-info",
 		"clay version",
 		"clay.json",
+		"debug-dev-test",
+		"debug-dev",
+		"release-dev-test",
+		"release-dev",
 	} {
 		if !strings.Contains(content, expected) {
 			t.Errorf("clay-help.md does not contain %q", expected)
+		}
+	}
+
+	buildIndex := strings.Index(content, "~~~text\nclay build\n~~~")
+	explicitBuildIndex := strings.Index(content, "~~~text\nclay build --build debug-dev-test\n~~~")
+	cleanIndex := strings.Index(content, "~~~text\nclay clean\n~~~")
+	configurationsIndex := strings.Index(content, "## Build configurations")
+	if buildIndex < 0 || explicitBuildIndex <= buildIndex || cleanIndex <= explicitBuildIndex || configurationsIndex <= cleanIndex {
+		t.Error("common build and clean commands must precede the configuration reference")
+	}
+
+	arduinoIndex := strings.Index(content, "\n## Arduino")
+	if arduinoIndex < 0 || strings.LastIndex(content, "\n## ") != arduinoIndex {
+		t.Error("Arduino content must be grouped in the final section")
+	}
+	if arduinoIndex >= 0 {
+		for _, arduinoOnly := range []string{"arduino", "--board", "esp32", "esp8266"} {
+			if strings.Contains(content[:arduinoIndex], arduinoOnly) {
+				t.Errorf("Arduino-specific reference %q appears before the Arduino section", arduinoOnly)
+			}
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package ide_generators
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"os/exec"
@@ -104,137 +105,8 @@ func writeClayHelp(appDir string) error {
 	return os.WriteFile(filepath.Join(appDir, "clay-help.md"), []byte(clayHelpMarkdown), 0644)
 }
 
-const clayHelpMarkdown = `# Clay command-line reference
-
-Clay generates projects and builds, inspects, and flashes packages described by a ccode package.
-
-## Usage
-
-~~~text
-clay <command> [options]
-~~~
-
-Run ` + "`clay help`" + `, ` + "`clay -h`" + `, or ` + "`clay --help`" + ` to print this document. These top-level help forms exit successfully. Missing commands, unknown commands, invalid options, and command-specific help such as ` + "`clay build --help`" + ` produce an error and a nonzero exit status.
-
-## Commands
-
-### Generate a Visual Studio workspace
-
-~~~text
-clay generate --dev vs2022 [--arch <arch>] [--build <config>] [-p <startup-project>] [--output <directory>]
-~~~
-
-- ` + "`--dev`" + ` is required. The supported value is ` + "`vs2022`" + `.
-- ` + "`--arch`" + ` defaults to ` + "`x64`" + ` and accepts ` + "`x86`" + `, ` + "`x64`" + `, ` + "`arm32`" + `, or ` + "`arm64`" + `.
-- ` + "`--build`" + ` optionally limits generation to one build configuration.
-- ` + "`-p`" + ` selects the startup project.
-- ` + "`--output`" + ` overrides the generated workspace directory.
-
-### Build
-
-~~~text
-clay build [-p <project>] [--os <os>] [--build <config>] [--arch <arch>] [--board <board>]
-~~~
-
-Build matching libraries followed by executable projects. Use ` + "`-p all`" + ` to select all projects.
-
-### Generate build information
-
-~~~text
-clay build-info [-p <project>] [--os <os>] [--build <config>] [--arch <arch>] [--board <board>]
-~~~
-
-Generate ` + "`buildinfo.h`" + ` and ` + "`buildinfo.cpp`" + ` for matching projects.
-
-### Clean
-
-~~~text
-clay clean [-p <project>] [--os <os>] [--build <config>] [--arch <arch>] [--board <board>]
-~~~
-
-Remove and recreate matching project build directories.
-
-### Flash
-
-~~~text
-clay flash [-p <project>] [--os <os>] [--build <config>] [--arch <arch>] [--board <board>]
-~~~
-
-Flash an Arduino executable. When exactly one executable matches, Clay selects it automatically.
-
-### Monitor a serial port
-
-~~~text
-clay monitor [-p <serial-port>] [-b <baud>]
-~~~
-
-The serial port defaults to ` + "`/dev/ttyUSB0`" + ` and baud defaults to ` + "`115200`" + `. The monitor command is currently a placeholder and performs no monitoring.
-
-### List project libraries
-
-~~~text
-clay list-libraries
-~~~
-
-### Identify a connected board
-
-~~~text
-clay identify
-~~~
-
-Identify a connected ESP32 board and write ` + "`board_info.json`" + `.
-
-### List boards
-
-~~~text
-clay list-boards [--arch <arch>] [--board <name>] [--max <matches>]
-~~~
-
-The board defaults to ` + "`esp32`" + ` and maximum matches defaults to ` + "`10`" + `.
-
-### List flash sizes
-
-~~~text
-clay list-flash-sizes [--arch <arch>] [--board <name>]
-~~~
-
-The board defaults to ` + "`esp32`" + `.
-
-### Print board information
-
-~~~text
-clay board-info [--arch <arch>] [--board <name>] [--max <matches>]
-~~~
-
-The board defaults to ` + "`esp32`" + ` and maximum matches defaults to ` + "`10`" + `.
-
-### Print the version
-
-~~~text
-clay version
-~~~
-
-## Shared build options
-
-The ` + "`build`" + `, ` + "`build-info`" + `, ` + "`clean`" + `, and ` + "`flash`" + ` commands share these options:
-
-- ` + "`-p <project>`" + ` selects a project. ` + "`all`" + ` is normalized to all projects.
-- ` + "`--os <os>`" + ` accepts ` + "`native`" + `, ` + "`windows`" + `, ` + "`darwin`" + `, ` + "`linux`" + `, or ` + "`arduino`" + `.
-- ` + "`--arch <arch>`" + ` selects an architecture such as ` + "`x64`" + `, ` + "`amd64`" + `, ` + "`arm64`" + `, ` + "`esp32`" + `, or ` + "`esp8266`" + `.
-- ` + "`--build <config>`" + ` selects a build configuration. Common forms include ` + "`debug-dev-test`" + `, ` + "`debug-dev-none`" + `, and ` + "`release-final-none`" + `.
-- ` + "`--board <board>`" + ` selects an Arduino board and implies the Arduino target OS.
-
-## Configuration defaults
-
-Shared build options omitted on the command line are loaded from ` + "`clay.json`" + ` in the current directory. Clay stores the resolved ` + "`project`" + `, ` + "`os`" + `, ` + "`arch`" + `, ` + "`build`" + `, and ` + "`board`" + ` values back into that file.
-
-- The default build configuration is ` + "`debug-dev-test`" + `.
-- The default OS and architecture follow the host platform.
-- Arduino defaults to architecture ` + "`esp32`" + `.
-- The default board is ` + "`esp32`" + ` for ESP32 and ` + "`generic`" + ` for ESP8266.
-
-Long options are shown with two dashes. Go's flag syntax also accepts a single dash for long option names.
-`
+//go:embed clay-help.md
+var clayHelpMarkdown string // Use []byte instead if the file contains raw binary or non-UTF-8 data
 
 func (g *ClayGenerator) generateProjectFile(out *corepkg.LineWriter) {
 	count := 0
